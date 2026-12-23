@@ -23,6 +23,18 @@
       <option>1</option><option>3</option><option>5</option><option>10</option>
     </select>
   </label>
+  <label class="setting">クイズ未完了の日は
+    <select id="restriction">
+      <option value="sites">指定サイトを制限</option>
+      <option value="all">全サイトを制限</option>
+      <option value="off">制限しない</option>
+    </select>
+  </label>
+  <details class="setting-sites" id="sitesBox">
+    <summary>制限するサイト</summary>
+    <textarea id="sites" rows="6" spellcheck="false" aria-label="制限するサイト（1行に1つ）"></textarea>
+  </details>
+  <p id="lockNote" hidden>制限の変更は、今日のクイズを終えるとできます。</p>
   <div class="actions">
     <p class="error" id="error" role="alert"></p>
     <button class="primary" id="start">今すぐクイズ</button>

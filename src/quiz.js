@@ -3,6 +3,10 @@
 const DAY = 24 * 60 * 60 * 1000;
 /** 連続正解数ごとの、次に優先して出題するまでの日数 */
 const REVIEW_DAYS = [0, 1, 3, 7, 14, 30];
+/** 登録からこの日数がたった語を「昔の単語」として扱う */
+const OLD_DAYS = 7;
+/** 各問題が昔の単語の枠になる確率 */
+const OLD_RATE = 0.2;
 
 /** 品詞の選択肢として常に並べるもの。これ以外の品詞は正解のときだけ加える */
 export const COMMON_POS = [
@@ -45,11 +49,34 @@ function shuffle(list, random) {
   return out;
 }
 
-/** 復習時期が来た語、間違えた語から順に選ぶ */
-export function pickWords(items, count, random = Math.random) {
-  return shuffle(items.filter((i) => shortGloss(i)), random)
+/** 昔の単語に割り当てる問題数。1問ごとに抽選するので、0問の回も多めの回もある */
+function oldSlots(count, random) {
+  return Array.from({ length: count }, random).filter((r) => r < OLD_RATE).length;
+}
+
+/**
+ * 復習時期が来た語、間違えた語から順に選ぶ。
+ * それだけだと覚えた語が出なくなるので、昔の単語の枠を別に取る。
+ */
+export function pickWords(items, count, { now = Date.now(), random = Math.random } = {}) {
+  const usable = shuffle(items.filter((i) => shortGloss(i)), random);
+  const lastSeen = (i) => i.lastAt ?? i.addedAt;
+  const old = usable
+    .filter((i) => now - i.addedAt >= OLD_DAYS * DAY)
+    .sort((a, b) => lastSeen(a) - lastSeen(b));
+  const slots = oldSlots(count, random);
+  // しばらく出ていない半分の中から無作為に選ぶ
+  const pool = old.slice(0, Math.max(slots, Math.ceil(old.length / 2)));
+  const chosenOld = shuffle(pool, random).slice(0, slots);
+
+  const picked = usable
+    .filter((i) => !chosenOld.includes(i))
     .sort((a, b) => a.dueAt - b.dueAt)
-    .slice(0, count);
+    .slice(0, count - chosenOld.length);
+  for (const item of chosenOld) {
+    picked.splice(Math.floor(random() * (picked.length + 1)), 0, item);
+  }
+  return picked;
 }
 
 /**
@@ -57,7 +84,7 @@ export function pickWords(items, count, random = Math.random) {
  * @param {object[]} fillers 単語帳だけでは選択肢が足りないときに使う項目 {word, pos, meanings}
  */
 export function buildQuiz(items, fillers, { count, now = Date.now(), random = Math.random }) {
-  const questions = pickWords(items, count, random).map((item) => {
+  const questions = pickWords(items, count, { now, random }).map((item) => {
     const answer = shortGloss(item);
     // 同じ語の別の品詞の意味も正しい意味なので、誤答の選択肢には使わない
     const taken = new Set(
@@ -82,6 +109,7 @@ export function buildQuiz(items, fillers, { count, now = Date.now(), random = Ma
       options: shuffle(options, random),
       answer,
       pos: item.pos,
+      ageDays: Math.floor((now - item.addedAt) / DAY),
       posOptions: !askPos ? []
         : COMMON_POS.includes(item.pos) ? COMMON_POS : [...COMMON_POS, item.pos],
     };
@@ -101,6 +129,7 @@ export function review(item, correct, now = Date.now()) {
   return {
     ...item,
     streak,
+    lastAt: now,
     right: item.right + (correct ? 1 : 0),
     wrong: item.wrong + (correct ? 0 : 1),
     // 間違えた語は未出題の語より先に出す

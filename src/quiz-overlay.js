@@ -1,10 +1,12 @@
 // 未回答のクイズがある間、ページ中央に表示し続ける。
+// 今日のクイズが終わっていなければ、制限対象のサイトも覆う。
 // 状態は storage の quiz だけが持ち、どのタブで答えても全タブに反映される。
 (() => {
   const HOST = 'click-wordbook-quiz';
   document.querySelectorAll(HOST).forEach((e) => e.remove()); // 更新前の拡張機能の残り
 
   let quiz = null;
+  let locked = false;
   let ui = null;
 
   const CSS = `
@@ -19,6 +21,8 @@
     dialog::backdrop { background: rgb(15 25 40 / .72); }
     .progress { color: #5b6b7b; font-size: 13px; }
     h2 { margin: 2px 0 0; font-size: 32px; line-height: 1.3; overflow-wrap: anywhere; }
+    .lead { margin: 12px 0 0; }
+    h2.lock { font-size: 24px; }
     .pron { color: #5b6b7b; min-height: 1.6em; }
     fieldset { margin: 16px 0 0; padding: 0; border: 0; min-width: 0; }
     legend { padding: 0; margin-bottom: 6px; font-weight: 700; }
@@ -57,7 +61,7 @@
 
   async function send(message) {
     try {
-      await chrome.runtime.sendMessage(message);
+      return await chrome.runtime.sendMessage(message);
     } catch {
       stop(); // 拡張機能が更新・停止された。残すと誰も閉じられない
     }
@@ -107,8 +111,10 @@
   }
 
   function stop() {
+    locked = false;
     unmount();
     document.removeEventListener('visibilitychange', update);
+    clearInterval(timer);
   }
 
   function choices(name, legend, options, className, answer, chosen) {
@@ -134,6 +140,7 @@
     const answered = answers[index];
     const askPos = question.posOptions.length > 0;
     const last = index + 1 === questions.length;
+    const old = question.ageDays >= 7 ? `　${question.ageDays}日前に登録した単語` : '';
 
     const result = el('div', { className: 'result', role: 'status' });
     const button = el('button', { type: 'submit' });
@@ -150,7 +157,7 @@
     }
 
     const form = el('form', {},
-      el('div', { className: 'progress', textContent: `単語クイズ　${index + 1} / ${questions.length}` }),
+      el('div', { className: 'progress', textContent: `単語クイズ　${index + 1} / ${questions.length}${old}` }),
       el('h2', { lang: 'en', textContent: question.word }),
       el('div', { className: 'pron', textContent: question.pron ? `/${question.pron}/` : '' }),
       choices('meaning', '意味は？', question.options, 'meanings', question.answer, answered?.meaning),
@@ -181,27 +188,74 @@
     ui.dialog.scrollTop = answered ? ui.dialog.scrollHeight : 0;
   }
 
+  function renderLock() {
+    const button = el('button', { type: 'button', textContent: 'クイズを始める' });
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      const result = await send({ type: 'startQuiz' });
+      if (result && !result.ok) stop(); // 出題できない状態で閉じ込めない
+    });
+    ui.dialog.replaceChildren(
+      el('h2', { className: 'lock', textContent: '今日のクイズがまだです' }),
+      el('p', { className: 'lead', textContent: 'クイズを1回終えると、このサイトを開けます。' }),
+      el('footer', {}, button));
+    ui.dialog.focus();
+  }
+
+  async function checkLock() {
+    const { settings, unlockedUntil = 0 } = await chrome.storage.local.get(['settings', 'unlockedUntil']);
+    if (!settings || location.protocol === 'chrome-extension:' || Date.now() < unlockedUntil) return false;
+    const { restriction, sites = [] } = settings;
+    const host = location.hostname;
+    const target = restriction === 'all' ||
+      (restriction === 'sites' && sites.some((s) => host === s || host.endsWith(`.${s}`)));
+    if (!target) return false;
+    const { words = {} } = await chrome.storage.local.get('words');
+    return Object.keys(words).length > 0;
+  }
+
+  // 覆っている間は、裏で動画や音声を再生させない
+  function pauseMedia() {
+    if (!locked) return;
+    for (const media of document.querySelectorAll('video, audio')) media.pause();
+  }
+  document.addEventListener('play', pauseMedia, true);
+
+  async function refreshLock() {
+    if (!chrome.runtime?.id) return stop();
+    locked = await checkLock();
+    pauseMedia();
+    update();
+  }
+
   function update() {
     if (!chrome.runtime?.id) return stop();
-    if (!quiz) return unmount();
+    if (!quiz && !locked) return unmount();
     if (document.visibilityState !== 'visible') return;
-    const key = `${quiz.id}/${quiz.index}/${Boolean(quiz.answers[quiz.index])}`;
+    const key = quiz ? `${quiz.id}/${quiz.index}/${Boolean(quiz.answers[quiz.index])}` : 'lock';
     if (!ui) mount();
     // 同じ問題に戻ってきたときは、選びかけの回答を消さない
     if (ui.key !== key) {
       ui.key = key;
-      render();
+      if (quiz) render();
+      else renderLock();
     }
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.quiz) return;
-    quiz = changes.quiz.newValue ?? null;
-    update();
+    if (area !== 'local') return;
+    if (changes.quiz) {
+      quiz = changes.quiz.newValue ?? null;
+      update();
+    }
+    if (changes.settings || changes.unlockedUntil || changes.words) refreshLock();
   });
   document.addEventListener('visibilitychange', update);
+  // 開いたままのページでも、日付が変わったら制限する
+  const timer = setInterval(refreshLock, 60_000);
   chrome.storage.local.get('quiz').then((stored) => {
     quiz = stored.quiz ?? null;
     update();
+    refreshLock();
   });
 })();

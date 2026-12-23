@@ -41,7 +41,36 @@ test('間違えた語を優先し、正解した語は後に回す', () => {
   const wrong = review(item('a', '名詞', ['あ']), false, now);
   const fresh = item('b', '名詞', ['い'], { dueAt: now });
   const right = review(item('c', '名詞', ['う']), true, now);
-  assert.deepEqual(pickWords([right, fresh, wrong], 3).map((i) => i.word), ['a', 'b', 'c']);
+  assert.deepEqual(pickWords([right, fresh, wrong], 3, { now }).map((i) => i.word), ['a', 'b', 'c']);
+});
+
+test('昔の単語をランダムな数だけ混ぜる', () => {
+  const day = 864e5;
+  const now = 1000 * day;
+  const recent = Array.from({ length: 20 }, (_, i) =>
+    item(`new${i}`, '名詞', [`新${i}`], { addedAt: now - day, dueAt: now - day }));
+  // 覚えたので復習時期はまだ先
+  const old = Array.from({ length: 6 }, (_, i) =>
+    item(`old${i}`, '名詞', [`旧${i}`], { addedAt: now - 60 * day, lastAt: now - (i + 2) * day, dueAt: now + 20 * day }));
+  const counts = [];
+  for (let i = 0; i < 2000; i++) {
+    const picked = pickWords([...recent, ...old], 5, { now }).map((p) => p.word);
+    assert.equal(new Set(picked).size, 5);
+    counts.push(picked.filter((w) => w.startsWith('old')).length);
+  }
+  for (const n of [0, 1, 2]) assert.ok(counts.includes(n), `${n}問の回`);
+  const average = counts.reduce((a, b) => a + b) / counts.length;
+  assert.ok(average > 0.85 && average < 1.15, `平均${average}問`);
+
+  // 抽選に当たったら、しばらく出ていない語から選ぶ
+  const seen = new Set();
+  for (let i = 0; i < 300; i++) {
+    pickWords([...recent, ...old], 1, { now }).forEach((p) => seen.add(p.word));
+  }
+  assert.deepEqual([...seen].filter((w) => w.startsWith('old')).sort(), ['old3', 'old4', 'old5']);
+  assert.equal(pickWords(recent, 5, { now }).length, 5);
+  assert.equal(pickWords(old, 5, { now }).length, 5);
+  assert.equal(pickWords(old.slice(0, 2), 5, { now }).length, 2);
 });
 
 test('短い訳', () => {

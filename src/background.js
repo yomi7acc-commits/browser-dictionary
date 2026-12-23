@@ -1,9 +1,16 @@
+import { DEFAULT_SITES, nextDayStart, normalizeSites } from './daily.js';
 import { POS, createDictionary } from './dictionary.js';
 import { buildQuiz, grade, review, wordId } from './quiz.js';
 
 const ALARM = 'quiz';
 const MENU = 'register-word';
-const DEFAULTS = { clickEnabled: true, intervalMinutes: 60, questionCount: 5 };
+const DEFAULTS = {
+  clickEnabled: true,
+  intervalMinutes: 60,
+  questionCount: 5,
+  restriction: 'sites', // 今日のクイズを終えるまでの制限: 'sites' | 'all' | 'off'
+  sites: DEFAULT_SITES,
+};
 
 const dictionary = createDictionary(async (letter) => {
   const res = await fetch(chrome.runtime.getURL(`data/${letter}.txt`));
@@ -19,6 +26,11 @@ function serial(task) {
   const run = queue.then(() => task());
   queue = run.catch(() => {});
   return run;
+}
+
+/** 今日のクイズが未完了か。単語がないうちは解けないので未完了に数えない */
+async function isDailyPending() {
+  return Date.now() >= (await get('unlockedUntil', 0)) && Object.keys(await get('words', {})).length > 0;
 }
 
 async function scheduleQuiz({ restart = false } = {}) {
@@ -109,6 +121,12 @@ const handlers = {
   async updateSettings({ settings }) {
     const before = await getSettings();
     const after = { ...before, ...settings };
+    after.sites = normalizeSites(after.sites);
+    if (before.restriction !== 'off' && (await isDailyPending())) {
+      // 解かずに制限だけ外せると意味がないので、終えるまで変更を受け付けない
+      after.restriction = before.restriction;
+      after.sites = before.sites;
+    }
     await chrome.storage.local.set({ settings: after });
     if (after.intervalMinutes !== before.intervalMinutes) await scheduleQuiz({ restart: true });
     return after;
@@ -119,6 +137,7 @@ const handlers = {
     return {
       settings: await getSettings(),
       wordCount: Object.keys(await get('words', {})).length,
+      dailyPending: await isDailyPending(),
       quizPending: Boolean(await get('quiz')),
       nextQuizAt: alarm?.scheduledTime ?? null,
     };
@@ -146,6 +165,7 @@ const handlers = {
     if (index + 1 < quiz.questions.length) {
       await chrome.storage.local.set({ quiz: { ...quiz, index: index + 1 } });
     } else {
+      await chrome.storage.local.set({ unlockedUntil: nextDayStart() });
       await chrome.storage.local.remove('quiz');
       await scheduleQuiz({ restart: true });
     }
@@ -189,6 +209,8 @@ chrome.runtime.onInstalled.addListener(async () => {
     title: '単語帳に登録',
     contexts: ['page', 'frame', 'selection', 'link'],
   });
+  // quiz-overlay.js が制限の設定を読めるよう、初期値も保存しておく
+  await serial(async () => chrome.storage.local.set({ settings: await getSettings() }));
   await serial(scheduleQuiz);
   // すでに開いているタブでも、再読み込みなしで使えるようにする
   for (const { js, all_frames: allFrames = false } of chrome.runtime.getManifest().content_scripts) {

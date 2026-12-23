@@ -18,6 +18,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 .popup p { margin: 2px 0 12px; color: var(--sub); }
 .popup p.error { color: var(--ng); }
 .popup .setting { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.popup .setting-sites { padding-bottom: 8px; }
+.popup .setting-sites summary { cursor: pointer; color: var(--accent); }
+.popup .setting-sites textarea { width: 100%; margin-top: 6px; }
 .popup .actions { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 
 /* 単語帳 */
