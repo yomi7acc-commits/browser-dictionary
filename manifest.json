@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "クリック単語帳",
+  "version": "1.0.0",
+  "description": "英単語をクリックすると品詞別の単語帳に登録し、意味と品詞のクイズを定期的に出題します。",
+  "minimum_chrome_version": "128",
+  "permissions": ["storage", "alarms", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "action": { "default_popup": "src/popup.html", "default_title": "クリック単語帳" },
+  "options_ui": { "page": "src/wordbook.html", "open_in_tab": true },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["src/word-click.js"], "all_frames": true, "run_at": "document_idle" },
+    { "matches": ["<all_urls>"], "js": ["src/quiz-overlay.js"], "run_at": "document_idle" }
+  ]
+}

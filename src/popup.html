@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>クリック単語帳</title>
+<link rel="stylesheet" href="pages.css">
+<body class="popup">
+  <h1>クリック単語帳</h1>
+  <p id="summary"></p>
+  <label class="setting">クリックで単語を登録 <input type="checkbox" id="clickEnabled"></label>
+  <label class="setting">クイズの間隔
+    <select id="intervalMinutes">
+      <option value="15">15分</option>
+      <option value="30">30分</option>
+      <option value="60">1時間</option>
+      <option value="120">2時間</option>
+      <option value="240">4時間</option>
+      <option value="1440">1日</option>
+      <option value="0">出題しない</option>
+    </select>
+  </label>
+  <label class="setting">1回の問題数
+    <select id="questionCount">
+      <option>1</option><option>3</option><option>5</option><option>10</option>
+    </select>
+  </label>
+  <div class="actions">
+    <p class="error" id="error" role="alert"></p>
+    <button class="primary" id="start">今すぐクイズ</button>
+    <button id="open">単語帳を開く</button>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

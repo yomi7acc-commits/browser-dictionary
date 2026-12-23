@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>単語帳</title>
+<link rel="stylesheet" href="pages.css">
+<body class="wordbook">
+  <div class="top">
+    <h1>単語帳</h1>
+    <input type="search" id="search" placeholder="単語・意味で検索" aria-label="単語・意味で検索">
+    <button class="primary" id="add">単語を追加</button>
+  </div>
+  <nav id="filter" aria-label="品詞で絞り込み"></nav>
+  <main id="list"></main>
+
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="form">
+      <h2 id="editorTitle"></h2>
+      <label>単語 <input name="word" lang="en" required autocomplete="off"></label>
+      <label>品詞 <select name="pos"></select></label>
+      <label>意味（1行に1つ。1行目をクイズに出します）<textarea name="meanings" rows="5" required></textarea></label>
+      <p class="error" id="editorError" role="alert"></p>
+      <div class="buttons">
+        <button type="button" id="cancel">キャンセル</button>
+        <button class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="wordbook.js"></script>
+  <script src="quiz-overlay.js"></script>
+</body>
+</html>
