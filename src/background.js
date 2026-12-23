@@ -2,6 +2,7 @@ import { POS, createDictionary } from './dictionary.js';
 import { buildQuiz, grade, review, wordId } from './quiz.js';
 
 const ALARM = 'quiz';
+const MENU = 'register-word';
 const DEFAULTS = { clickEnabled: true, intervalMinutes: 60, questionCount: 5 };
 
 const dictionary = createDictionary(async (letter) => {
@@ -173,7 +174,21 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.runtime.onStartup.addListener(() => serial(scheduleQuiz));
 
+// どの単語の上で右クリックしたかはページ側の word-click.js が覚えている
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== MENU || !tab) return;
+  chrome.tabs
+    .sendMessage(tab.id, { type: 'registerFromMenu' }, { frameId: info.frameId ?? 0 })
+    .catch(() => {}); // ストアなど、拡張機能が入れないページ
+});
+
 chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({
+    id: MENU,
+    title: '単語帳に登録',
+    contexts: ['page', 'frame', 'selection', 'link'],
+  });
   await serial(scheduleQuiz);
   // すでに開いているタブでも、再読み込みなしで使えるようにする
   for (const { js, all_frames: allFrames = false } of chrome.runtime.getManifest().content_scripts) {

@@ -1,4 +1,4 @@
-// ページ上の英単語のクリックを検知し、登録結果をカードで表示する。
+// ページ上の英単語のクリック・右クリックを検知し、登録結果をカードで表示する。
 (() => {
   const HOST = 'click-wordbook-card';
   const WORD = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
@@ -13,6 +13,7 @@
   let enabled = true;
   let card = null;
   let requestNo = 0;
+  let menuHit = null;
 
   chrome.storage.local.get('settings').then(({ settings }) => {
     enabled = settings?.clickEnabled ?? true;
@@ -160,6 +161,12 @@
     place();
   }
 
+  function renderMessage(text) {
+    card.box.replaceChildren(
+      el('header', {}, el('span', { role: 'status', textContent: text }), closeButton()));
+    place();
+  }
+
   /** 座標の下にある英単語。文字の上を外れたクリックは無視する */
   function wordAt(x, y, target) {
     const root = target.getRootNode();
@@ -224,7 +231,10 @@
       event.stopImmediatePropagation();
     }
 
-    const { rect, ...query } = hit;
+    register(hit);
+  }
+
+  async function register({ rect, ...query }) {
     const no = ++requestNo;
     const result = await send({ type: 'register', ...query });
     if (!result?.entries || no !== requestNo) return;
@@ -232,10 +242,43 @@
     if (result.entries.length) {
       render(result.entries, 0, result.added ? '単語帳に登録しました' : null);
     } else {
-      renderNotFound(hit.surface);
+      renderNotFound(query.surface);
     }
   }
 
+  /** 1語だけ選択されているときの、その単語 */
+  function selectedWord() {
+    const selection = getSelection();
+    const word = selection.toString().trim();
+    if (!selection.rangeCount || word.match(WORD)?.[0] !== word) return null;
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    return { surface: word, part: word, sentenceStart: false, rect };
+  }
+
+  function onContextMenu(event) {
+    menuHit = null;
+    const path = event.composedPath();
+    if (card && path.includes(card.host)) return;
+    closeCard();
+    const { clientX: x, clientY: y } = event;
+    menuHit = {
+      word: (path[0] instanceof Element && wordAt(x, y, path[0])) || selectedWord(),
+      rect: new DOMRect(x, y, 0, 0),
+    };
+  }
+
+  // 右クリックは明示的な操作なので、「左クリックで単語を登録」がオフでも受け付ける
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type !== 'registerFromMenu' || !menuHit) return;
+    if (menuHit.word) {
+      register(menuHit.word);
+    } else {
+      openCard(menuHit.rect);
+      renderMessage('英単語の上で右クリックしてください。');
+    }
+  });
+
+  addEventListener('contextmenu', onContextMenu, true);
   addEventListener('click', onClick, true);
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCard(); }, true);
 })();
